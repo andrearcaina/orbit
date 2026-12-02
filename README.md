@@ -1,24 +1,27 @@
 # orbit
 
-A toy DNS resolver CLI/TUI tool for learning how DNS and networking fundamentals works, as well as writing idiomatic Rust.
+A toy DNS resolver CLI/TUI tool for learning DNS, networking fundamentals, and idiomatic Rust.
 
 ## DNS resolution flow
 
-At a high level, resolving `example.com` looks like this:
+(will be updated)
+
+The current implementation builds an A-record query, sends it to the first IANA root server, and prints the complete response:
 
 ```plaintext
 Orbit CLI
-    -> DNS query: example.com
-    -> Root server
-    <- Referral to .com TLD server
-    -> .com TLD server
-    <- Referral to example.com authoritative server
-    -> example.com authoritative server
-    <- A/AAAA/CNAME answer or NXDOMAIN
-Orbit parses and displays the response
+    -> extract hostname: example.com
+    -> build A-record DNS query
+    -> root server (198.41.0.4:53)
+    <- DNS response (answers, authorities, additionals)
+Orbit prints the response
 ```
 
-For a deeper explanation of packets, recursion, referrals, caching, and transport, see [`docs/dns.md`](docs/dns.md).
+The next stages are to follow referrals from the root server to the relevant 
+TLD server and then to the domain's authoritative server.
+
+For the low-level DNS message and UDP exchange details, see
+[`docs/dns.md`](docs/dns.md).
 
 ## Roadmap
 
@@ -31,3 +34,4 @@ For a deeper explanation of packets, recursion, referrals, caching, and transpor
 - [ ] Cache successful answers according to their TTL
 - [x] Add unit and integration tests along the way
 - [ ] Add a Ratatui/Crossterm TUI
+
