@@ -1,6 +1,11 @@
+use hickory_net::{
+    runtime::TokioRuntimeProvider,
+    udp::UdpClientStream,
+    xfer::{DnsHandle, FirstAnswer},
+};
 use hickory_proto::{
     ProtoError,
-    op::{Message, MessageType, OpCode, Query},
+    op::{DnsRequest, DnsRequestOptions, Message, MessageType, OpCode, Query},
     rr::{Name, RecordType},
 };
 use std::{error::Error, io};
@@ -17,23 +22,36 @@ impl Resolver {
         }
     }
 
-    pub fn resolve(&self, input: &str) -> Result<String, Box<dyn Error>> {
-        let domain = if input.contains("://") {
-            Url::parse(input)?
-                .host_str()
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URL has no hostname"))?
-                .to_owned()
-        } else {
-            input.trim_end_matches('.').to_owned()
-        };
+    pub async fn resolve(&self, input: &str) -> Result<String, Box<dyn Error>> {
+        // first thing to do is to extract domain and parse it
+        let domain = Self::domain_from_input(input)?;
+        // then, send the domain to build a DNS query for it
+        // so far it uses the record type A
+        // TODO: add a flag to specify the record type, defaulting to A
         let query = Self::build_a_query(&domain)?;
+        // afterwards, send the query (vector) to a root server and wait for the response
+        // TODO: can rotate through the root servers (if one times out), but for now just use the first one
+        let response = self.query_server(&query).await?;
 
+        // return a formatted string with the built DNS query, root server used, and response from the server
         Ok(format!(
-            "Built a {}-byte DNS query for {} using server {}",
+            "Built a {}-byte DNS query for {} using server {}, and received response: \n\n{}",
             query.len(),
             domain,
-            self.server
+            self.server,
+            *response,
         ))
+    }
+
+    fn domain_from_input(input: &str) -> Result<String, Box<dyn Error>> {
+        if input.contains("://") {
+            return Ok(Url::parse(input)?
+                .host_str()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "URL has no hostname"))?
+                .to_owned());
+        }
+
+        Ok(input.trim_end_matches('.').to_owned())
     }
 
     fn build_a_query(domain: &str) -> Result<Vec<u8>, ProtoError> {
@@ -42,6 +60,19 @@ impl Resolver {
         message.add_query(Query::query(name, RecordType::A));
 
         message.to_vec()
+    }
+
+    async fn query_server(
+        &self,
+        query: &[u8],
+    ) -> Result<hickory_proto::op::DnsResponse, Box<dyn Error>> {
+        let server = format!("{}:53", self.server).parse::<std::net::SocketAddr>()?;
+        let client = UdpClientStream::builder(server, TokioRuntimeProvider::default()).exchange();
+        let message = Message::from_vec(query)?;
+        let request = DnsRequest::new(message, DnsRequestOptions::default());
+        let response = client.send(request).first_answer().await?;
+
+        Ok(response)
     }
 }
 
@@ -56,17 +87,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builds_a_query_when_resolving() {
-        let resolver = Resolver::new();
+    fn extracts_hostname_from_url() {
         assert_eq!(
-            resolver.resolve("https://example.com").unwrap(),
-            "Built a 29-byte DNS query for example.com using server 198.41.0.4"
+            Resolver::domain_from_input("https://example.com/docs").unwrap(),
+            "example.com"
         );
     }
 
     #[test]
-    fn builds_an_a_query_for_example_com() {
-        let query = Resolver::build_a_query("example.com").unwrap();
-        assert_eq!(query.len(), 29);
+    fn accepts_domain_and_removes_trailing_dot() {
+        assert_eq!(
+            Resolver::domain_from_input("example.com.").unwrap(),
+            "example.com"
+        );
+    }
+
+    #[test]
+    fn rejects_url_without_hostname() {
+        let error = Resolver::domain_from_input("file:///tmp/example").unwrap_err();
+        assert_eq!(error.to_string(), "URL has no hostname");
     }
 }

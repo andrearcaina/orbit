@@ -16,11 +16,12 @@ struct Args {
     input: String,
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
     let resolver = orbit::dns::Resolver::new();
 
-    println!("{}", resolver.resolve(&args.input)?);
+    println!("{}", resolver.resolve(&args.input).await?);
 
     Ok(())
 }

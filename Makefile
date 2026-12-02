@@ -1,4 +1,5 @@
-.PHONY: tidy fmt fmt-check vet check validate build build-release run clean install
+.PHONY: tidy fmt fmt-check vet test-unit test-integration test-all check validate \
+	build build-release run clean
 
 url ?= example.com
 
@@ -14,13 +15,18 @@ fmt-check:
 vet:
 	cargo clippy --all-targets --all-features -- -D warnings
 
-test:
-	cargo test
+test-unit:
+	cargo test --lib
+
+test-integration:
+	cargo test --test resolve
+
+test-all: test-unit test-integration
 
 check:
 	cargo check
 
-validate: tidy fmt fmt-check vet check test build
+validate: tidy fmt fmt-check vet check test-all build
 
 build:
 	cargo build

@@ -23,6 +23,11 @@ For a deeper explanation of packets, recursion, referrals, caching, and transpor
 ## Roadmap
 
 - [x] Initialize Rust CLI with `clap`
-- [ ] Build and parse DNS queries (either with or without UDP)
-- [ ] Query root, TLD, and authoritative servers; add caching and better output
+- [x] Build DNS query messages and parse responses
+- [x] Query a root server and print the response
+- [ ] Extract the TLD referral and query a TLD server
+- [ ] Extract the authoritative referral and query its server
+- [ ] Return the final answer to the user
+- [ ] Cache successful answers according to their TTL
+- [x] Add unit and integration tests along the way
 - [ ] Add a Ratatui/Crossterm TUI
