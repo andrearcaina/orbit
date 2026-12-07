@@ -6,8 +6,8 @@ use clap::Parser;
     about = "Resolve DNS names by following the DNS hierarchy.",
     long_about = "Orbit is a learning-focused DNS resolver.\n\
 \n\
-It queries DNS root servers, follows TLD \
-and authoritative-server referrals, and displays the final DNS response.\n\
+It queries a root server, follows its referral to a TLD server, \
+and displays the TLD response.\n\
 \n\
 Orbit does not delegate resolution to a public recursive resolver."
 )]

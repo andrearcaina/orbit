@@ -4,23 +4,24 @@ A toy DNS resolver CLI/TUI tool for learning DNS, networking fundamentals, and i
 
 ## DNS resolution flow
 
-(will be updated)
-
-The current implementation builds an A-record query, sends it to the first IANA root server, and prints the complete response:
+Orbit sends an A-record query to the first IANA root server, follows its
+referral to a TLD server, and prints the TLD response.
 
 ```plaintext
 Orbit CLI
     -> extract hostname: example.com
     -> build A-record DNS query
     -> root server (198.41.0.4:53)
-    <- DNS response (answers, authorities, additionals)
-Orbit prints the response
+    <- root response with TLD nameservers and glue addresses
+    -> send the same query to a TLD server
+    <- TLD response
+Orbit prints the TLD response
 ```
 
-The next stages are to follow referrals from the root server to the relevant 
-TLD server and then to the domain's authoritative server.
+The next step is to follow the TLD server's referral to the domain's
+authoritative server.
 
-For the low-level DNS message and UDP exchange details, see
+For DNS message, UDP exchange, and referral details, see
 [`docs/dns.md`](docs/dns.md).
 
 ## Roadmap
@@ -28,7 +29,7 @@ For the low-level DNS message and UDP exchange details, see
 - [x] Initialize Rust CLI with `clap`
 - [x] Build DNS query messages and parse responses
 - [x] Query a root server and print the response
-- [ ] Extract the TLD referral and query a TLD server
+- [x] Extract the TLD referral and query a TLD server
 - [ ] Extract the authoritative referral and query its server
 - [ ] Return the final answer to the user
 - [ ] Cache successful answers according to their TTL

@@ -1,20 +1,13 @@
 # DNS notes
 
-Orbit is a learning project for understanding how a DNS resolver works at a
-low and high level.
-
-The implementation uses Hickory, a library that provides DNS message encoding,
-decoding, and network transport. I chose not to implement those pieces myself,
-and instead document how they work at the low level while using Hickory in the
-code.
+Orbit uses Hickory to encode DNS queries, decode responses, and handle UDP.
+Orbit decides which nameserver to query next.
 
 ## Building a DNS query: `build_a_query`
 
-Orbit currently constructs one DNS query for an IPv4 (`A`) record (more record
-types may be added later). On the wire, a DNS message is a sequence of bytes
-with a header followed by one or more sections. The code in Orbit represents that
-message with Hickory's `hickory_proto::op::Message` type, then serializes it
-into bytes before sending it.
+Orbit builds a query for an IPv4 (`A`) record using Hickory's
+`hickory_proto::op::Message` type. On the wire, the message starts with a
+header followed by the question and any other sections.
 
 ### Create the message header
 
@@ -27,8 +20,8 @@ The header is always 12 bytes and contains six 16-bit fields.
 - `ANCOUNT`, `NSCOUNT`, and `ARCOUNT` count answers, authority records, and
   additional records.
 
-`Message::new` creates this header. Orbit uses transaction ID `0x1234` for now;
-production resolvers generate a random ID for every query.
+`Message::new` creates this header. Orbit sets the transaction ID to `0x1234`
+when it builds the message.
 
 ### Add the question
 
@@ -54,8 +47,8 @@ with `message.to_vec()`. The result is the complete DNS query as a `Vec<u8>`.
 
 ## Sending a DNS query: `query_server`
 
-Orbit uses the first address in Hickory's IANA root-server list and connects to
-UDP port 53.
+Orbit starts with the first address in Hickory's IANA root-server list.
+`query_server` sends each query to the selected server on UDP port 53.
 
 `query_server` receives the serialized query bytes, parses them back into a
 Hickory `Message`, and wraps that message in a `DnsRequest`. The
@@ -63,7 +56,25 @@ Hickory `Message`, and wraps that message in a `DnsRequest`. The
 received bytes into a `DnsResponse`, including its header, question, and
 resource-record sections.
 
-Orbit currently prints the complete response. It does not yet inspect those
-records to choose the next nameserver.
+## Following the root referral
 
-TODO: add more once Orbit goes to the next part (sending to appropriate TLD server)
+For `example.com`, the root server normally returns a referral for `com.`.
+The authority section lists the `NS` records for that zone. Those records
+name the TLD servers. The additional section can include their addresses,
+called glue records.
+
+Orbit matches the names from the referral to `A` or `AAAA` records in the
+additional section. It picks the first matching IPv4 address, or the first
+matching IPv6 address if there is no IPv4 glue. It sends the original
+`example.com` query to that address and prints the TLD response. If the root
+returns a referral without matching glue, Orbit reports an error. If the
+root returns a terminal response, such as `NXDOMAIN`, Orbit prints it directly.
+
+## Next step: query the authoritative server
+
+For `example.com`, the TLD response normally contains a delegation for
+`example.com.` in its authority section. The next milestone is to read
+that delegation, find an address for one of its nameservers, and send the
+original query there. When the referral has no usable glue, Orbit will
+need to resolve a nameserver's hostname before it can query that server.
+Returning the final answer to the caller is the following Roadmap item.
