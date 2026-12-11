@@ -1,74 +1,62 @@
 # DNS notes
 
-Orbit uses Hickory to encode DNS queries, decode responses, and handle UDP.
-Orbit decides which nameserver to query next.
+Orbit uses Hickory for DNS encoding, decoding, and UDP. Orbit chooses which
+nameserver to query.
 
 ## Building a DNS query: `build_a_query`
 
-Orbit builds a query for an IPv4 (`A`) record using Hickory's
-`hickory_proto::op::Message` type. On the wire, the message starts with a
-header followed by the question and any other sections.
+Orbit creates a Hickory `Message` for an IPv4 (`A`) lookup.
 
-### Create the message header
+### Header
 
-The header is always 12 bytes and contains six 16-bit fields.
+Every DNS message starts with a 12-byte header containing six 16-bit fields:
 
-- `ID` identifies the request and should be copied into the response.
-- `Flags` describe whether the message is a query or response and whether it
-  was truncated, authoritative, or recursive.
-- `QDCOUNT` is the number of questions.
-- `ANCOUNT`, `NSCOUNT`, and `ARCOUNT` count answers, authority records, and
-  additional records.
+- `ID`: identifies the query (`0x1234` in Orbit);
+- `Flags`: describe the message;
+- `QDCOUNT`: number of questions;
+- `ANCOUNT`, `NSCOUNT`, and `ARCOUNT`: counts for the response sections.
 
-`Message::new` creates this header. Orbit sets the transaction ID to `0x1234`
-when it builds the message.
+### Question
 
-### Add the question
+The question contains the domain, record type, and class. Orbit uses:
 
-The question contains a domain name, a record type, and a record class. Orbit
-asks for an `A` record in the `IN` class.
+```text
+QTYPE   = 1  (A, IPv4)
+QCLASS  = 1  (IN, Internet)
+```
 
-Domain names are encoded as length-prefixed labels, ending in a zero byte. For
-example, `example.com` is encoded conceptually as:
+DNS encodes `example.com` as length-prefixed labels:
 
 ```text
 07 example 03 com 00
 ```
 
-The question then contains two 16-bit values:
-
-```text
-QTYPE   = 1  (A, IPv4 address)
-QCLASS  = 1  (IN, Internet)
-```
-
-Hickory performs this encoding when `build_a_query` serializes the `Message`
-with `message.to_vec()`. The result is the complete DNS query as a `Vec<u8>`.
+Hickory serializes the `Message` with `message.to_vec()`. The result is the
+DNS query as `Vec<u8>`.
 
 ## Sending a DNS query: `query_server`
 
-Orbit starts with the first address in Hickory's IANA root-server list.
-`query_server` sends each query to the selected server on UDP port 53.
-
-`query_server` receives the serialized query bytes, parses them back into a
-Hickory `Message`, and wraps that message in a `DnsRequest`. The
-`UdpClientStream` sends the request and waits for a response. Hickory then parses the
-received bytes into a `DnsResponse`, including its header, question, and
-resource-record sections.
+Orbit starts with the first IANA root-server address and sends the query to
+UDP port 53. `query_server` parses the bytes into a Hickory `Message`, wraps it
+in a `DnsRequest`, and sends it through `UdpClientStream`. Hickory parses the
+response into a `DnsResponse`.
 
 ## Following the root referral
 
-For `example.com`, the root server normally returns a referral for `com.`.
-The authority section lists the `NS` records for that zone. Those records
-name the TLD servers. The additional section can include their addresses,
-called glue records.
+The root response normally contains `NS` records for the `.com` delegation in
+its authority section. Its additional section may contain the addresses of
+those nameservers. These addresses are called glue records.
 
-Orbit matches the names from the referral to `A` or `AAAA` records in the
-additional section. It picks the first matching IPv4 address, or the first
-matching IPv6 address if there is no IPv4 glue. It sends the original
-`example.com` query to that address and prints the TLD response. If the root
-returns a referral without matching glue, Orbit reports an error. If the
-root returns a terminal response, such as `NXDOMAIN`, Orbit prints it directly.
+### Finding the TLD server: `find_tld_server`
+
+`find_tld_server` reads the root response and:
+
+1. finds the relevant `NS` records;
+2. matches them to additional `A` or `AAAA` records;
+3. returns the first IPv4 address, or an IPv6 address if no IPv4 exists.
+
+It returns `None` when there is no referral and an error when a referral has no
+usable address. Orbit sends the original query to the selected TLD server.
 
 ## Next step: query the authoritative server
 
